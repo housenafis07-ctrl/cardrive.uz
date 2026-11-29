@@ -1,7 +1,7 @@
 /**
  * Shared image preparation for direct website uploads and Telegram AI drafts.
  * Never detects, covers, or writes over vehicle registration plates.
- * Adds only a consistent cardrive.uz watermark and optimizes the image.
+ * Embeds one large, translucent diagonal cardrive.uz watermark into the image.
  */
 export async function prepareCarDriveListingImage(file: File): Promise<File> {
   const bitmap = await createImageBitmap(file);
@@ -9,33 +9,37 @@ export async function prepareCarDriveListingImage(file: File): Promise<File> {
     const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
     let width = Math.max(1, Math.round(bitmap.width * scale));
     let height = Math.max(1, Math.round(bitmap.height * scale));
+
     for (let attempt = 0; attempt < 6; attempt++) {
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Rasmni qayta ishlash uchun canvas ochilmadi.");
+
       context.filter = "brightness(1.035) contrast(1.045)";
       context.drawImage(bitmap, 0, 0, width, height);
       context.filter = "none";
 
-      // Consistent, clearly visible cardrive.uz watermark on every listing photo.
-      const fontSize = Math.max(18, Math.min(72, Math.round(width * 0.05)));
-      context.font = "900 " + fontSize + "px Arial, sans-serif";
+      // A single watermark is rendered into the actual image pixels:
+      // centered, 45 degrees, large, and translucent. No corner badge.
+      context.save();
+      context.translate(width / 2, height / 2);
+      context.rotate(-Math.PI / 4);
       context.textAlign = "center";
       context.textBaseline = "middle";
-      const paddingX = Math.round(fontSize * 0.55);
-      const paddingY = Math.round(fontSize * 0.34);
-      const textWidth = context.measureText("cardrive.uz").width;
-      const badgeWidth = textWidth + paddingX * 2;
-      const badgeHeight = fontSize + paddingY * 2;
-      const margin = Math.max(10, Math.round(width * 0.025));
-      const badgeX = width - margin - badgeWidth;
-      const badgeY = height - margin - badgeHeight;
-      context.fillStyle = "rgba(8, 47, 73, 0.82)";
-      context.fillRect(badgeX, badgeY, badgeWidth, badgeHeight);
-      context.fillStyle = "#ffffff";
-      context.fillText("cardrive.uz", badgeX + badgeWidth / 2, badgeY + badgeHeight / 2);
+      context.font = "900 100px Arial, sans-serif";
+      const measuredWidth = context.measureText("cardrive.uz").width;
+      const targetWidth = Math.hypot(width, height) * 0.78;
+      const fontSize = Math.max(22, Math.min(220, Math.round(100 * targetWidth / measuredWidth)));
+      context.font = "900 " + fontSize + "px Arial, sans-serif";
+      context.lineJoin = "round";
+      context.lineWidth = Math.max(1, fontSize * 0.035);
+      context.strokeStyle = "rgba(15, 23, 42, 0.10)";
+      context.fillStyle = "rgba(255, 255, 255, 0.20)";
+      context.strokeText("cardrive.uz", 0, 0);
+      context.fillText("cardrive.uz", 0, 0);
+      context.restore();
 
       const quality = Math.max(0.5, 0.84 - attempt * 0.07);
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", quality));
