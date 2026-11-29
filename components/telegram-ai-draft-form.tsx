@@ -269,7 +269,7 @@ export function TelegramAiDraftForm({ draft }: { draft: Draft }) {
       <p className="mt-1 text-xs text-slate-600">{photoStatus}</p>
       {photoProgress && <p className="mt-1 text-xs font-medium text-emerald-700">{photoProgress}</p>}
       {photos.length > 0 && <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">{photos.map((file, i) => <div key={file.name + i} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-        {photoUrls[i] ? <div className="relative"><img src={photoUrls[i]} alt={"Avtomobil rasmi " + (i+1)} draggable={false} className="block h-auto w-full" /><span className="absolute bottom-2 right-2 rounded bg-slate-900/80 px-2 py-1 text-[9px] font-bold text-white">cardrive.uz</span></div> : <div className="aspect-[4/3] animate-pulse bg-slate-200" />}
+        {photoUrls[i] ? <img src={photoUrls[i]} alt={"Avtomobil rasmi " + (i+1)} draggable={false} className="block h-auto w-full" /> : <div className="aspect-[4/3] animate-pulse bg-slate-200" />}
         <span className="block truncate px-2 py-1.5 text-xs">{i === (p.primary_image_index ?? 0) ? "⭐ Asosiy rasm" : "Rasm " + (i + 1)}</span>
       </div>)}</div>}
       <input className="mt-3 block w-full text-sm" type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e => {
