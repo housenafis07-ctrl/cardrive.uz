@@ -70,7 +70,7 @@ export async function startMonetizationPaymentAction(form: FormData) {
       if (env.CLICK_MERCHANT_USER_ID) checkout.searchParams.set("merchant_user_id", env.CLICK_MERCHANT_USER_ID);
       const clickAmount = Number(attempt.amount_uzs);
       if (!Number.isSafeInteger(clickAmount) || clickAmount <= 0) redirect("/account/monetization?error=Click+uchun+summa+butun+UZS+bo%27lishi+kerak");
-      checkout.searchParams.set("amount", String(clickAmount));
+      checkout.searchParams.set("amount", clickAmount.toFixed(2));
       checkout.searchParams.set("transaction_param", attempt.id);
       checkout.searchParams.set("return_url", new URL("/account/monetization?payment=click", siteUrl).toString());
       checkoutUrl = checkout.toString();
