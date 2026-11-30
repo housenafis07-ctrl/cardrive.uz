@@ -4,12 +4,23 @@ import { createServiceRoleClient } from "@/supabase/server";
 import { verifyClickShopSignature, type ClickShopCallback } from "@/lib/payments/providers/click-shop";
 
 export const dynamic = "force-dynamic";
-const C = { ok: 0, sign: -1, amount: -2, action: -3, paid: -4, order: -5, transaction: -6, update: -7, request: -8 };
+const C = { ok: 0, sign: -1, amount: -2, action: -3, paid: -4, order: -5, transaction: -6, update: -7, request: -8, cancelled: -9 };
 
 function response(p: Pick<ClickShopCallback,"click_trans_id"|"merchant_trans_id">, error: number, error_note: string, extra: Record<string,unknown> = {}) {
   return NextResponse.json({ click_trans_id: Number(p.click_trans_id || 0), merchant_trans_id: p.merchant_trans_id || "", error, error_note, ...extra });
 }
 function field(form: URLSearchParams, key: string) { return (form.get(key) || "").trim(); }
+function parseClickAmount(value: string): number | null {
+  // Click SHOP API sends UZS amounts as decimal strings (for example 145000.00).
+  // Keep the original string for signature verification; parse only after the signature passes.
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return null;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100))) return null;
+  return amount;
+}
+function toMinorUnits(value: number | string): number {
+  return Math.round(Number(value) * 100);
+}
 
 export async function POST(request: Request) {
   const env = getServerEnv();
@@ -41,17 +52,16 @@ export async function POST(request: Request) {
       return response(ids,C.sign,"SIGN CHECK FAILED!");
     }
     if (p.action !== "0" && p.action !== "1") return response(ids,C.action,"Action not found");
-    if (!/^\d+$/.test(p.amount) || !Number.isSafeInteger(Number(p.amount)) || Number(p.amount) <= 0) {
-      return response(ids,C.amount,"Incorrect amount");
-    }
-    const amount = Number(p.amount);
+    const amount = parseClickAmount(p.amount);
+    if (amount === null) return response(ids,C.amount,"Incorrect amount");
+
     const db = createServiceRoleClient();
     const { data: attempt, error: loadError } = await db.from("monetization_payment_attempts")
       .select("id,order_id,provider,status,amount_uzs,currency,provider_payment_id,provider_prepare_id,provider_payload")
       .eq("id",p.merchant_trans_id).eq("provider","click").maybeSingle();
     if (loadError) throw loadError;
     if (!attempt) return response(ids,C.order,"Order not found");
-    if (Number(attempt.amount_uzs) !== amount || attempt.currency !== "UZS") return response(ids,C.amount,"Incorrect amount");
+    if (toMinorUnits(attempt.amount_uzs) !== toMinorUnits(amount) || attempt.currency !== "UZS") return response(ids,C.amount,"Incorrect amount");
     if (attempt.provider_payment_id && attempt.provider_payment_id !== p.click_trans_id) return response(ids,C.update,"Payment transaction mismatch");
 
     if (p.action === "0") {
@@ -78,14 +88,21 @@ export async function POST(request: Request) {
 
     if (Number(p.error) !== 0) {
       const status = Number(p.error) === -9 ? "cancelled" : "failed";
-      const { error } = await db.from("monetization_payment_attempts").update({
+      const { data: updated, error } = await db.from("monetization_payment_attempts").update({
         status,
         provider_paydoc_id:p.click_paydoc_id || null,
         provider_payload:{...(attempt.provider_payload || {}),click_complete:Object.fromEntries(form.entries())},
         updated_at:new Date().toISOString(),
-      }).eq("id",attempt.id).eq("status","processing");
+      }).eq("id",attempt.id).eq("status","processing").select("id").maybeSingle();
       if (error) throw error;
-      return response(ids,C.ok,"Success",{merchant_confirm_id:prepareId});
+      if (!updated) {
+        const { data: latest, error: reloadError } = await db.from("monetization_payment_attempts")
+          .select("status").eq("id",attempt.id).maybeSingle();
+        if (reloadError) throw reloadError;
+        if (latest?.status !== status) return response(ids,C.update,"Failed to update transaction");
+      }
+      // Click's Complete error response must communicate the cancelled transaction.
+      return response(ids,C.cancelled,"Transaction cancelled",{merchant_confirm_id:prepareId});
     }
 
     const { data, error } = await db.rpc("confirm_monetization_payment_attempt",{
